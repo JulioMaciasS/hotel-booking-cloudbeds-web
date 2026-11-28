@@ -10,27 +10,56 @@ frontend:
     build:
       commands:
         - |
-          {
-            printf "CLOUDBEDS_PROPERTY_ID=%s\n" "$CLOUDBEDS_PROPERTY_ID"
-            printf "CLOUDBEDS_API_KEY2=%s\n" "$CLOUDBEDS_API_KEY2"
-            printf "CLOUDBEDS_WEBHOOK_SECRET=%s\n" "$CLOUDBEDS_WEBHOOK_SECRET"
-            printf "CLOUDBEDS_ASSIGNMENT_RETRY_ATTEMPTS=%s\n" "${CLOUDBEDS_ASSIGNMENT_RETRY_ATTEMPTS:-5}"
-            printf "CLOUDBEDS_ASSIGNMENT_RETRY_DELAY_MS=%s\n" "${CLOUDBEDS_ASSIGNMENT_RETRY_DELAY_MS:-1500}"
-          } > .env.production.local
-        - |
           node <<'NODE'
           const fs = require("node:fs");
 
+          // Amplify exposes SSM secrets as one JSON string in process.env.secrets,
+          // not as individual variables, so read both sources.
+          let secrets = {};
+          try {
+            secrets = JSON.parse(process.env.secrets || "{}");
+          } catch (error) {
+            console.log("Could not parse process.env.secrets:", error.message);
+          }
+          const read = (name, fallback = "") =>
+            process.env[name] || secrets[name] || fallback;
+
           const config = {
-            apiKey: process.env.CLOUDBEDS_API_KEY || "",
-            apiKey2: process.env.CLOUDBEDS_API_KEY2 || "",
-            assignmentRetryAttempts:
-              process.env.CLOUDBEDS_ASSIGNMENT_RETRY_ATTEMPTS || "5",
-            assignmentRetryDelayMs:
-              process.env.CLOUDBEDS_ASSIGNMENT_RETRY_DELAY_MS || "1500",
-            propertyID: process.env.CLOUDBEDS_PROPERTY_ID || "",
-            webhookSecret: process.env.CLOUDBEDS_WEBHOOK_SECRET || "",
+            apiKey: read("CLOUDBEDS_API_KEY"),
+            apiKey2: read("CLOUDBEDS_API_KEY2"),
+            assignmentRetryAttempts: read("CLOUDBEDS_ASSIGNMENT_RETRY_ATTEMPTS", "5"),
+            assignmentRetryDelayMs: read("CLOUDBEDS_ASSIGNMENT_RETRY_DELAY_MS", "1500"),
+            propertyID: read("CLOUDBEDS_PROPERTY_ID"),
+            webhookSecret: read("CLOUDBEDS_WEBHOOK_SECRET"),
           };
+
+          console.log(
+            "Cloudbeds config present:",
+            JSON.stringify(
+              Object.fromEntries(
+                Object.entries(config).map(([key, value]) => [key, Boolean(value)]),
+              ),
+            ),
+          );
+
+          if (!config.propertyID || !(config.apiKey || config.apiKey2)) {
+            console.error(
+              "Missing Cloudbeds credentials; failing the build so the current deploy stays live.",
+            );
+            process.exit(1);
+          }
+
+          const envFile = [
+            ["CLOUDBEDS_PROPERTY_ID", config.propertyID],
+            ["CLOUDBEDS_API_KEY", config.apiKey],
+            ["CLOUDBEDS_API_KEY2", config.apiKey2],
+            ["CLOUDBEDS_WEBHOOK_SECRET", config.webhookSecret],
+            ["CLOUDBEDS_ASSIGNMENT_RETRY_ATTEMPTS", config.assignmentRetryAttempts],
+            ["CLOUDBEDS_ASSIGNMENT_RETRY_DELAY_MS", config.assignmentRetryDelayMs],
+          ]
+            .map(([key, value]) => `${key}=${value}`)
+            .join("\n");
+          fs.writeFileSync(".env.production.local", `${envFile}\n`);
 
           fs.writeFileSync(
             "src/lib/cloudbeds-server-env.generated.ts",
