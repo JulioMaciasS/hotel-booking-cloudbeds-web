@@ -1,6 +1,7 @@
 import { setRequestLocale } from "next-intl/server";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
+import { DeveloperCredit } from "@/components/DeveloperCredit";
 import { MobileBookingBar } from "@/components/MobileBookingBar";
 
 /**
@@ -21,6 +22,7 @@ export default async function SiteLayout({
       <SiteHeader />
       {children}
       <SiteFooter />
+      <DeveloperCredit />
       <MobileBookingBar />
     </>
   );
